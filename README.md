@@ -40,6 +40,25 @@ Add to `~/.claude/settings.json` (Windows: `%USERPROFILE%\.claude\settings.json`
 On Windows the command is `py -3 "C:/Users/you/Projects/whiteboard/whiteboard.py" hook`.
 If you already have SessionStart hooks, add this one to that list.
 
+## Agents on a VM
+herdr can run agents on another machine over SSH (`herdr machine add <ssh-target>`). Those agents keep
+their board on that machine, in their project's `.whiteboard/` folder there. To see it on your whiteboard:
+```sh
+cd my-project                              # the local project whose whiteboard you look at
+whiteboard remote me@devbox:~/code/api     # same SSH target as for herdr, then the project folder on the VM
+```
+- The VM's items appear after the local ones and follow changes within a second. An open whiteboard
+  picks up the new VM right away.
+- It runs over plain `ssh`, without asking for a password: the target needs key or agent login
+  (`ssh me@devbox true` must work without a prompt). If the connection drops, the board keeps the last
+  items, says so in a "not connected" item, and retries every 5 seconds.
+- The VM needs `python3` (3.9+) and nothing else for this. For its agents to be told about the board,
+  clone this repo there too and add the agent hook above to the VM's `~/.claude/settings.json`; they
+  are briefed while someone is viewing their board.
+- `whiteboard remote` lists a project's VMs. To remove one, delete its line from `.whiteboard/.remotes`.
+- Not yet tried against a real VM (the tests use a stand-in `ssh` that runs on the same machine), and
+  the VM side assumes macOS/Linux.
+
 ## Use
 - `cd` into a project and run `whiteboard`: the board is on top, herdr below. Run it again to reattach.
 - Each project has its own herdr session, named like its whiteboard (`whiteboard session` prints the name).

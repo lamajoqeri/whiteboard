@@ -125,9 +125,43 @@ def clamp(offset, total, height):
     return max(0, min(offset, total - height))
 
 
+def remotes():
+    """The VM boards to show too: the <ssh-target>:<folder> lines of .remotes (`whiteboard remote`)."""
+    try:
+        text = (BOARD / ".remotes").read_text()
+    except OSError:  # no such file: no VMs
+        return []
+    return [l.strip() for l in text.splitlines() if l.strip() and not l.startswith("#")]
+
+
+def mirror(spec):
+    """Where the local copy of that VM's board is kept. Hidden, so it isn't taken for a local item."""
+    return BOARD / ".remote" / re.sub(r"[^A-Za-z0-9_@-]", "_", spec)
+
+
+pulls = {}  # remote -> its running `whiteboard.py pull`, which keeps mirror(remote) up to date
+
+
+def sync_pulls():
+    """Run one pull per line in .remotes: start new ones, restart dead ones, stop removed ones."""
+    want = remotes()
+    for spec in [s for s in pulls if s not in want]:
+        pulls.pop(spec).terminate()
+        shutil.rmtree(mirror(spec), ignore_errors=True)
+    for spec in want:
+        if spec not in pulls or pulls[spec].poll() is not None:
+            (BOARD / ".remote").mkdir(exist_ok=True)
+            (BOARD / ".remote" / ".gitignore").write_text("*\n")  # copies of a VM's board aren't the project's to commit
+            pulls[spec] = subprocess.Popen([sys.executable, HERE / "whiteboard.py", "pull", spec, mirror(spec)],
+                                           stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                           stderr=subprocess.DEVNULL)
+
+
 def items():
-    # skip hidden files: editor swap files (.x.swp), .DS_Store and other dotfile clutter
-    return sorted(p for p in BOARD.iterdir() if p.is_file() and not p.name.startswith("."))
+    # Local items first, then each VM's. Skip hidden files: editor swap files (.x.swp), .DS_Store
+    # and other dotfile clutter.
+    return [p for d in [BOARD] + [mirror(s) for s in remotes()] if d.is_dir()
+            for p in sorted(d.iterdir()) if p.is_file() and not p.name.startswith(".")]
 
 
 def snapshot():
@@ -179,6 +213,7 @@ def watch():
             # size each pass (at most 0.1s apart).
             if shutil.get_terminal_size() != size:
                 size, resized_at = shutil.get_terminal_size(), time.monotonic()
+            sync_pulls()
             try:
                 now = snapshot()
                 # A drag fires many resizes; redraw once they've stopped.
@@ -193,7 +228,10 @@ def watch():
                     last = now
             except FileNotFoundError:  # file deleted mid-scan; next poll catches up
                 pass
-    finally:  # always hand the terminal back: mouse reporting off, normal input mode
+    finally:
+        for p in pulls.values():  # first: the writes below fail if the pane is already gone
+            p.terminate()
+        # always hand the terminal back: mouse reporting off, normal input mode
         sys.stdout.write(MOUSE_OFF)
         sys.stdout.flush()
         restore()

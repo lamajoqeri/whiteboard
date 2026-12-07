@@ -73,4 +73,12 @@ with tempfile.TemporaryDirectory() as d:
     board.BOARD = d
     assert [p.name for p in board.items()] == ["chart.png", "notes.txt"]
 
+    # VM boards: items of each remote listed in .remotes follow the local ones; unlisted mirrors don't show
+    (d / ".remotes").write_text("# my VMs\nme@vm:~/api\n")
+    for spec, name in (("me@vm:~/api", "01-vm.md"), ("gone:/x", "01-gone.md")):
+        board.mirror(spec).mkdir(parents=True)
+        (board.mirror(spec) / name).write_text("x")
+    assert board.remotes() == ["me@vm:~/api"] and board.mirror("me@vm:~/api").parent.name.startswith(".")
+    assert [p.name for p in board.items()] == ["chart.png", "notes.txt", "01-vm.md"]
+
 print("ok")
